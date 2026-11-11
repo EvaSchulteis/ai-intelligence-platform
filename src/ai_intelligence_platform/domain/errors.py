@@ -12,3 +12,7 @@ class GitHubRepositoryError(Exception):
 
 class GitHubRepositoryLanguageError(Exception):
     pass
+
+class FinancialObservationError(Exception):
+    pass
+
