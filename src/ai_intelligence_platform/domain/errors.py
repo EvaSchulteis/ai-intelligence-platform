@@ -13,6 +13,6 @@ class GitHubRepositoryError(Exception):
 class GitHubRepositoryLanguageError(Exception):
     pass
 
-class FinancialObservationError(Exception):
+class SECFetchCompanyFactsError(Exception):
     pass
 

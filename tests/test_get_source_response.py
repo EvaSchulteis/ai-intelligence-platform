@@ -31,6 +31,12 @@ def test_get_source_response_success(monkeypatch):
         fake_get,
     )
 
-    response = get_source_response(URL, params, MAX_RETRIES, RETRY_DELAY_SECONDS, should_retry)
+    response = get_source_response(
+            URL,
+            MAX_RETRIES,
+            RETRY_DELAY_SECONDS,
+            should_retry,
+            params,
+    )
 
     assert response["name"] == "Anthropic"

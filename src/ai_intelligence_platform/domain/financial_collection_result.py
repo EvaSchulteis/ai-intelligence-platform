@@ -30,10 +30,11 @@ class FinancialCollectionResult:
             raise ValueError("failures must be a list")
         if not isinstance(self.concept_outcomes, list):
             raise ValueError("concept_outcomes must be a list")
-        if all(isinstance(item, FinancialFact) for item in self.facts) is False:
+        if not all(isinstance(item, FinancialFact) for item in self.facts):
             raise ValueError("All items in facts must be instances of FinancialFact")
-        if all(isinstance(item, FinancialCollectionFailure) for item in self.failures) is False:
+        if not all(isinstance(item, FinancialCollectionFailure) for item in self.failures):
             raise ValueError("All items in failures must be instances of FinancialCollectionFailure")
-        if all(isinstance(item, FinancialConceptOutcome) for item in self.concept_outcomes) is False:
+        if not all(isinstance(item, FinancialConceptOutcome) for item in self.concept_outcomes):
             raise ValueError("All items in concept_outcomes must be instances of FinancialConceptOutcome")
+
         

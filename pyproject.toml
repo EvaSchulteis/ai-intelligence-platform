@@ -5,6 +5,7 @@ description = "A Python project for collecting data on the AI ecosystem."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "python-dotenv>=1.2.4",
     "requests>=2.34.2",
 ]
 

@@ -14,19 +14,19 @@ from ai_intelligence_platform.domain import FinancialConceptOutcomeStatus
 def make_financial_fact():
     return FinancialFact(
         company_id="123",
-            cik="0000123456",
-            concept="Revenue",
-            value=Decimal("1000.00"),
-            unit="USD",
-            period_start=date(2025, 1, 1),
-            period_end=date(2025, 3, 31),
-            filed_at=date(2025, 4, 17),
-            accession_number="0000000000-25-000001",
-            frame=None,
-            fiscal_year=None,
-            fiscal_period=None,
-            form="10-Q",
-        )
+        cik="0000123456",
+        concept="Revenue",
+        value=Decimal("1000.00"),
+        unit="USD",
+        period_start=date(2025, 1, 1),
+        period_end=date(2025, 3, 31),
+        filed_at=date(2025, 4, 17),
+        accession_number="0000000000-25-000001",
+        frame=None,
+        fiscal_year=None,
+        fiscal_period=None,
+        form="10-Q",
+    )
 
 def make_financial_collection_failure():
     return FinancialCollectionFailure(

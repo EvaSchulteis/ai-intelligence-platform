@@ -4,13 +4,12 @@ from .errors import CompanyNotFoundError
 from .errors import GitHubOrganizationError
 from .errors import GitHubRepositoryError
 from .errors import GitHubRepositoryLanguageError
-from .errors import FinancialObservationError
+from .errors import SECFetchCompanyFactsError
 from .repository_language_observation import RepositoryLanguageObservation
 from .repository import Repository
 from .github_organization import GitHubOrganization
 from .github_collection_result import GitHubCollectionResult
 from .github_collection_failure import GitHubCollectionFailure
-from .financial_observation import FinancialObservation
 from .financial_fact import FinancialFact
 from .financial_concept_outcome import FinancialConceptOutcome, FinancialConceptOutcomeStatus
 from .financial_collection_failure import FinancialCollectionFailure

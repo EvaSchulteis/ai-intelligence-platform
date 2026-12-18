@@ -4,7 +4,7 @@ from ai_intelligence_platform.domain import Repository
 from ai_intelligence_platform.domain import GitHubOrganization
 
 
-def fake_response(url, params, *args):
+def fake_response(url, params, *args, **kwargs):
     page = params["page"]
 
     if page == 1:

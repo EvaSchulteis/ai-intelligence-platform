@@ -24,11 +24,11 @@ def fetch_github_organization(login: str) -> GitHubOrganization:
 
     try:
         github_response = get_source_response(
-            url, 
-            params,
-            MAX_RETRIES,
-            RETRY_DELAY_SECONDS,
-            should_retry,
+            url=url,
+            max_retries=MAX_RETRIES,
+            retry_delay_seconds=RETRY_DELAY_SECONDS,
+            should_retry=should_retry,
+            params=params,
         )
     except requests.exceptions.RequestException as error:
         raise GitHubOrganizationError(
@@ -50,11 +50,11 @@ def fetch_repositories(organization: GitHubOrganization) -> list[Repository]:
         params = {"page": page, "per_page": PER_PAGE}
         try:
             github_response = get_source_response(
-                url, 
-                params,
-                MAX_RETRIES,
-                RETRY_DELAY_SECONDS,
-                should_retry,
+                url=url,
+                max_retries=MAX_RETRIES,
+                retry_delay_seconds=RETRY_DELAY_SECONDS,
+                should_retry=should_retry,
+                params=params,
             )
         except requests.exceptions.RequestException as error:
             raise GitHubRepositoryError(
@@ -86,11 +86,11 @@ def fetch_repository_language_observations(
 
     try:
         github_response = get_source_response(
-            url,
-            params,
-            MAX_RETRIES,
-            RETRY_DELAY_SECONDS,
-            should_retry,
+            url=url,
+            max_retries=MAX_RETRIES,
+            retry_delay_seconds=RETRY_DELAY_SECONDS,
+            should_retry=should_retry,
+            params=params,
         )
         retrieved_at = datetime.now(timezone.utc)
 
@@ -110,7 +110,7 @@ def fetch_repository_language_observations(
     ]
 
 
-def should_retry(error):
+def should_retry(error: requests.exceptions.RequestException) -> bool:
     if isinstance(error, requests.exceptions.ConnectionError):
         return True
 

@@ -6,7 +6,7 @@ from ai_intelligence_platform.domain import Repository
 from ai_intelligence_platform.domain import GitHubOrganization
 
 
-def fake_response(*args):
+def fake_response(*args, **kwargs):
     return {
     "CoffeeScript": 1072779,
     "JavaScript": 7030
@@ -51,7 +51,7 @@ def test_fetch_repository_languages_from_github(monkeypatch):
     
 
 
-def fake_empty_response(*args):
+def fake_empty_response(*args, **kwargs):
     return {}
 
 def test_fetch_repository_languages_from_github_empty(monkeypatch):

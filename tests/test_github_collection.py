@@ -93,6 +93,7 @@ def test_collection_continues_after_repository_language_failure(monkeypatch):
     assert result.failure_count == 1
     assert result.successful_repository_count == 2
     assert result.total_repositories_attempted == 3
+    assert result.success_rate == pytest.approx(2/3)
     assert isinstance(result.failures[0], collection.GitHubCollectionFailure)
     assert result.failures[0].repository_id == "repo2"
     assert result.failures[0].error_message == "Failed to fetch languages for repo2"

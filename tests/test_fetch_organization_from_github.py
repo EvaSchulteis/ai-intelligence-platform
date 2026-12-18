@@ -3,7 +3,7 @@ import ai_intelligence_platform.ingestion.github as github
 from ai_intelligence_platform.domain import GitHubOrganization
 
 
-def fake_response(*args):
+def fake_response(*args, **kwargs):
     return {
         "id": 9919,
         "login": "github",

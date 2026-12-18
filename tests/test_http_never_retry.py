@@ -10,7 +10,11 @@ connection_error = requests.exceptions.ConnectionError()
 
 responses = iter([connection_error])
 
+request_calls = []
+sleep_calls = []
+
 def fake_get(*args, **kwargs):
+    request_calls.append((args, kwargs))
     response = next(responses)
 
     if isinstance(response,Exception):
@@ -33,11 +37,20 @@ def test_get_source_response_raise_error(monkeypatch):
         fake_get,
     )
 
+    monkeypatch.setattr(
+        http.time,
+        "sleep",
+        lambda seconds: sleep_calls.append(seconds),
+    )
+
     with pytest.raises(requests.exceptions.ConnectionError):
         get_source_response(
             URL,
-            params,
             MAX_RETRIES,
             RETRY_DELAY_SECONDS,
-            never_retry
+            never_retry,
+            params,
         )
+
+        assert len(request_calls) == 1
+        assert sleep_calls == []

@@ -1,49 +1,165 @@
-# import pytest
-# from decimal import Decimal
-# from datetime import date
+from decimal import Decimal
+import os
 
-# from ai_intelligence_platform.domain import FinancialFact
-# from ai_intelligence_platform.ingestion.sec import sec
+import pytest
+import requests
 
-# def fake_financial_fact(*args):
-#     return FinancialFact(
-#         company_id="123",
-#         cik="0000123456",
-#         concept="Revenue",
-#         value=Decimal("1000.00"),
-#         unit="USD",
-#         period_start=date(2023, 1, 1),
-#         period_end=date(2023, 12, 31),
-#         filed_at=date(2024, 1, 15),
-#         accession_number="0000123456-24-000001",
-#         frame=None,
-#         fiscal_year=2023,
-#         fiscal_period="Q4",
-#         form="10-K"
-#     )
+import ai_intelligence_platform.ingestion.sec as sec
+from ai_intelligence_platform.domain import FinancialFact
 
-# def test_financial_fact_creation(monkeypatch):
-#     monkeypatch.setattr(
-#         sec,
-#         "get_source_response",
-#         fake_financial_fact
-#     )
 
-#     observation = sec.fetch_financial_fact(company="123")
+def test_fetch_company_facts_from_sec(monkeypatch):
+    captured_kwargs = {}
 
-#     assert isinstance(observation, FinancialFact)
-#     assert observation.company_id == "123"
-#     assert observation.cik == "0000123456"
-#     assert observation.concept == "Revenue"
-#     assert observation.value == Decimal("1000.00")
-#     assert observation.unit == "USD"
-#     assert observation.period_start == date(2023, 1, 1)
-#     assert observation.period_end == date(2023, 12, 31)
-#     assert observation.period_start < observation.period_end
-#     assert observation.filed_at == date(2024, 1, 15)
-#     assert observation.accession_number == "0000123456-24-000001"
-#     assert observation.frame is None
-#     assert observation.fiscal_year == 2023
-#     assert observation.fiscal_period == "Q4"
-#     assert observation.form == "10-K"
-    
+    def fake_response(*args, **kwargs):
+        captured_kwargs.update(kwargs)
+        return {
+            "company_id": "123",
+            "cik": "0000123456",
+        }
+
+    monkeypatch.setenv("SEC_CONTACT_EMAIL", "test@example.com")
+
+    monkeypatch.setattr(
+        sec,
+        "get_source_response",
+        fake_response,
+    )
+
+    cik = "123456"
+
+    response = sec.fetch_company_facts_from_sec(cik)
+
+    assert response == {
+        "company_id": "123",
+        "cik": "0000123456",
+    }
+    assert captured_kwargs["url"] == "https://data.sec.gov/api/xbrl/companyfacts/CIK{}.json".format(cik.zfill(10))
+    assert captured_kwargs["headers"]["User-Agent"] == "ai-intelligence-platform test@example.com"
+
+def test_fetch_company_facts_from_sec_missing_email(monkeypatch):
+    monkeypatch.delenv("SEC_CONTACT_EMAIL", raising=False)
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("SEC request should not be made")
+
+    monkeypatch.setattr(
+        sec,
+        "get_source_response",
+        fail_if_called,
+    )
+
+    with pytest.raises(ValueError, match="SEC_CONTACT_EMAIL environment variable is required"):
+        sec.fetch_company_facts_from_sec("123456")    
+
+@pytest.mark.parametrize("email",["", "   ",])
+def test_fetch_company_facts_from_sec_blank_email(monkeypatch, email):
+    monkeypatch.setenv("SEC_CONTACT_EMAIL", email)
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("SEC request should not be made")
+
+    monkeypatch.setattr(
+        sec,
+        "get_source_response",
+        fail_if_called,
+    )
+
+    with pytest.raises(ValueError, match="SEC_CONTACT_EMAIL environment variable is required"):
+        sec.fetch_company_facts_from_sec("123456")
+
+def test_fetch_company_facts_from_sec_http_failure(monkeypatch):
+    monkeypatch.setenv("SEC_CONTACT_EMAIL", "test@example.com")
+
+    def fail_with_request_exception(*args, **kwargs):
+        raise requests.exceptions.RequestException("Connection failed")
+
+    monkeypatch.setattr(
+        sec,
+        "get_source_response",
+        fail_with_request_exception,
+    )
+
+    with pytest.raises(sec.SECFetchCompanyFactsError, match="Could not retrieve company facts from SEC for CIK 0000123456") as exec_info:
+        sec.fetch_company_facts_from_sec("123456")
+
+    assert isinstance(exec_info.value.__cause__, requests.exceptions.RequestException)
+
+server_error_response = requests.models.Response()
+server_error_response.status_code = 503
+
+not_found_response = requests.models.Response()
+not_found_response.status_code = 404
+
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (requests.exceptions.ConnectionError("Connection failed"), True),
+        (requests.exceptions.HTTPError("Server error", response=server_error_response), True),
+        (requests.exceptions.HTTPError("Not found", response=not_found_response), False),
+        (requests.exceptions.HTTPError("No response"), False),
+        (requests.exceptions.Timeout("Request timed out"), False),
+    ]
+)
+
+def test_should_retry(error, expected):
+    assert sec.should_retry(error) is expected
+
+def test_should_retry_correct_callback(monkeypatch):
+    captured_kwargs = {}
+
+    def fake_response(*args, **kwargs):
+        captured_kwargs.update(kwargs)
+        return None
+
+    monkeypatch.setenv("SEC_CONTACT_EMAIL", "test@example.com")
+
+    monkeypatch.setattr(
+        sec,
+        "get_source_response",
+        fake_response
+    )
+
+    response = sec.fetch_company_facts_from_sec("123456")
+
+    assert captured_kwargs["should_retry"] is sec.should_retry    
+    assert captured_kwargs["max_retries"] == sec.MAX_RETRIES
+    assert captured_kwargs["retry_delay_seconds"] == sec.RETRY_DELAY_SECONDS
+
+sec_response = {
+    "facts": {
+        "us-gaap": {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": {
+                "units": {
+                    "USD": [
+                        {"val": 1000, "start": "2025-01-01", "end": "2025-12-31", "filed": "2026-01-15", "accn": "0000123456-26-000001", "form": "10-K", "fy": 2025},
+                        {"val": 1200, "start": "2026-01-01", "end": "2026-12-31", "filed": "2027-01-16", "accn": "0000123456-27-000001", "form": "10-K", "fy": 2026},
+                    ],
+                    "EUR": [
+                        {"val": 900, "start": "2025-01-01", "end": "2025-12-31", "filed": "2026-01-25", "accn": "0000123456-26-000002", "form": "10-K", "fy": 2025}
+                    ],
+                }
+            }
+        }
+    }
+}
+
+def test_extract_financial_facts_multiple_units_and_observations():
+    company_id = "123"
+    cik = "0000123456"
+    requested_concepts = ["RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+    result = sec.extract_financial_facts(company_id, cik, sec_response, requested_concepts)
+
+    assert len(result.facts) == 3
+    assert all(isinstance(fact, FinancialFact) for fact in result.facts)
+    assert len(result.failures) == 0
+    assert len(result.concept_outcomes) == 1
+    assert result.concept_outcomes[0].concept == "RevenueFromContractWithCustomerExcludingAssessedTax"
+    assert result.concept_outcomes[0].status == sec.FinancialConceptOutcomeStatus.COLLECTED
+    assert result.facts[0].value == Decimal("1000")
+    assert result.facts[1].value == Decimal("1200")
+    assert result.facts[2].value == Decimal("900")
+    assert result.facts[0].unit == "USD"
+    assert result.facts[1].unit == "USD"
+    assert result.facts[2].unit == "EUR"

@@ -20,7 +20,11 @@ connection_error = requests.exceptions.ConnectionError()
 
 responses = iter([connection_error, FakeResponse()])
 
+request_calls = []
+sleep_calls = []
+
 def fake_get(*args, **kwargs):
+    request_calls.append((args, kwargs))
     response = next(responses)
 
     if isinstance(response,Exception):
@@ -42,6 +46,21 @@ def test_get_source_response_retries_then_succeeds(monkeypatch):
         fake_get,
     )
 
-    response = get_source_response(URL, params, MAX_RETRIES, RETRY_DELAY_SECONDS, always_retry)
+    monkeypatch.setattr(
+        http.time,
+        "sleep",
+        lambda seconds: sleep_calls.append(seconds),
+    )
+
+    response = get_source_response(
+        url=URL,
+        max_retries=MAX_RETRIES,
+        retry_delay_seconds=RETRY_DELAY_SECONDS,
+        should_retry=always_retry,
+        params=params,
+    )
 
     assert response["name"] == "test"
+    assert len(request_calls) == 2
+    assert sleep_calls == [RETRY_DELAY_SECONDS]
+    

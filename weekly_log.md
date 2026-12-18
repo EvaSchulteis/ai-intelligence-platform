@@ -1,5 +1,169 @@
 # Weekly Engineering Log
 
+## Week of 11/9/2026
+
+### What I built
+- Refactored the shared HTTP function to support optional query parameters and headers, preparing it for reuse by the SEC adapter.
+
+### Engineering concepts I learned
+**Type annotations vs. runtime validation**
+- Type annotations tell developers and tools what types are expected. Python doesn't automatically enforce them at runtime.
+- Runtime type validation explicitly checks values and rejects incorrect types.
+
+**Python function arguments**
+- Default argument values allow functions to support optional parameters. For example, dict | None = None allows an argument to accept either a dictionary or None.
+- Python assigns positional arguments based on their position in a function signature. Keyword arguments make calls clearer and reduce the risk of accidentally passing values to the wrong parameters.
+
+**Environment variables and configuration**
+- Environment variables provide configuration to a running process, independently of application source code.
+- python-dotenv is a third-party library that loads values from a .env file into the process environment.
+- os.environ provides access to environment variables from Python.
+- Different environments (local development, Databricks jobs, etc.) can supply configuration differently while the application uses the same interface.
+
+### Engineering principles I practiced
+- Keep configuration loading at the application boundary rather than embedding it in individual integrations.
+
+### Mental model that clicked
+- A .env file is not itself the environment. It's a convenient local source of configuration that can be loaded into the process environment.
+- The application doesn't need to know where an environment variable originated. It only needs to know how to retrieve it.
+- A Python module can serve as both a reusable collection of functionality and an executable program. The __name__ conditional distinguishes those use cases.
+
+### Decisions made
+- Keep .env out of version control while committing .env.example as a configuration template.
+
+### Connections I noticed
+- The shared HTTP function developed for GitHub can now support another external source without introducing SEC-specific behavior into the generic layer.
+- Configuration management is another example of separating responsibilities: the application initializes the environment, while individual integrations consume the configuration they require.
+
+
+## Week of 2026-08-10
+
+### What I built
+- Created a second ingestion source for Clearbit and a test for it.
+- Extracted the HTTP request/retry mechanism into http.py, leaving source-specific policy in Crunchbase and Clearbit.
+- Built company_source.py as an orchestration layer that tries company sources in order and falls back when a source raises CompanySourceError.
+- Added CompanySourceError and CompanyNotFoundError as domain-level errors to create explicit boundaries between source failures and orchestration failure.
+- Wired the source orchestrator into application.py and verified the full Crunchbase → Clearbit → CompanyNotFoundError flow end-to-end.
+- Added tests covering success, retry, non-retryable failure, source failure, fallback, and all-sources-failed behavior.
+
+### Engineering concepts I learned
+- Separation of mechanism from policy: reusable mechanisms can accept source-specific policy rather than owning that policy themselves.
+- Dependency injection: company_source.py receives an ordered list of source functions rather than knowing which sources exist.
+- Exception translation across abstraction boundaries: source modules translate external/request errors into CompanySourceError, while the orchestrator translates "all sources failed" into CompanyNotFoundError.
+- Behavioral testing / testing contracts: tests should protect observable behavior rather than implementation details.
+- Testing with fake dependencies: orchestrator tests can use fake source functions rather than invoking HTTP or source-specific logic.
+- Callable typing: list[Callable[[str], Company]] describes the interface expected of the source functions.
+
+### Engineering principles I practiced
+- Patch the name where the code under test looks it up, not necessarily where the function was originally defined.
+- Refactoring a responsibility boundary means refactoring the tests around that boundary too. 
+- An iterator can give a test double a sequence of behaviors across successive calls.
+- Separate mechanism from policy, and introduce abstractions when duplication/complexity gives you a concrete reason to.
+- Design tests around the behavior a component promises, rather than how it happens to implement that behavior.
+
+### Mental model that clicked
+- Each layer translates the complexity below it into a simpler contract for the layer above it.
+
+### Decisions made
+- Abstracted the HTTP operation from the source-specific policy in crunchbase.py and clearbit.py.
+- Kept retry configuration and retry decisions source-specific.
+- Used CompanySourceError as the boundary between source-specific failures and orchestration.
+- Used CompanyNotFoundError for the distinct case where all available sources fail.
+
+### Connections I noticed
+- Testing and architecture are connected: moving a responsibility means moving/refocusing the tests around the new boundary.
+- Abstractions should be earned by a concrete problem rather than introduced speculatively.
+- Domain-level errors can act as interfaces between layers, allowing higher layers to remain ignorant of lower-level implementation details.
+
+## Weeks of 2026-10-25 and Nov 2
+
+### What I built
+- Added successful_repository_count, total_repositories_attempted, and success_rate to the GitHubCollectionResult domain model. Updated github_collection.py and added tests covering empty language responses and empty repository collections.
+- Designed and implemented the financial domain models:
+  - FinancialFact: represents an individual SEC-reported financial fact while preserving source metadata.
+  - FinancialConceptOutcome: represents the collection outcome for an individual financial concept.
+  - FinancialCollectionFailure: records failures encountered during collection.
+  - FinancialCollectionResult: aggregates facts, concept outcomes, and failures, with derived count properties.
+- Added runtime validation and tests for the financial domain models, including validation of collection types and their contents.
+
+### Engineering concepts I learned
+- pytest.mark.parametrize lets me test multiple inputs against the same expected behavior without duplicating test functions.
+- Python's all() function evaluates whether every item in an iterable satisfies a condition. Combined with isinstance(), it can validate the contents of a collection.
+- Dataclass type annotations do not automatically enforce types at runtime. Explicit validation, such as isinstance(), is needed when an invariant must be enforced during object construction.
+- Python's not operator reverses a Boolean value. Empty strings are falsy, which makes expressions like not self.concept.strip() useful for validating whitespace-only input.
+
+### Engineering principles I practiced
+- Derived properties should be calculated from existing data rather than stored redundantly. This avoids inconsistencies between stored counts and the underlying collections.
+- Domain models should enforce their own intrinsic invariants, while orchestration code is responsible for coordinating operations and assembling results.
+- Tests should isolate the behavior being tested. Supporting objects and fixtures should be valid so that failures occur at the intended boundary.
+- Reusable infrastructure should handle generic concerns, while source-specific adapters should handle the details of individual APIs.
+- Prefer simple domain models and defer additional complexity until implementation reveals a concrete need.
+
+### Mental model that clicked
+- An Enum constrains the values that can be represented by that Enum. It does not automatically constrain every variable or object annotated to use it. That's the distinction between defining a type and enforcing that type at runtime.
+- all(isinstance(item, ExpectedType) for item in collection) checks every item in a collection, not just whether the collection itself is a list.
+- There is a difference between validating the structure of a result object and validating the consistency of the entire collection process. The result model can enforce its own structure without taking responsibility for auditing orchestration logic.
+
+### Decisions made
+**SEC financial data architecture**
+- Preserve SEC-reported observations faithfully during ingestion rather than deriving standalone quarters during extraction.
+- Use FinancialFact as the source-faithful domain model. Retain relevant SEC metadata, including CIK, accession number, frame, fiscal year, fiscal period, and filing form.
+- Defer analytical transformations such as deriving standalone quarters and Q4 revenue to downstream processing.
+**SEC ingestion responsibilities**
+- `fetch_company_facts()`: Make the SEC request and return the raw response
+- `extract_financial_facts()`: Find the requested concepts and extract their observations
+- `transform_financial_fact()`: Convert one extracted observation into a FinancialFact
+- `collect_financial_data()`: Coordinate the process and assemble the result
+- Fetch Company Facts once per company rather than making a separate API request for each concept.
+- Use a general financial collection failure model rather than prematurely introducing a detailed failure taxonomy.
+Shared HTTP infrastructure
+- Extend the generic HTTP function to support optional query parameters and headers so different source adapters can reuse it.
+- Use keyword arguments at call sites to make parameter mapping explicit and reduce positional argument errors.
+
+### Connections I noticed
+- The financial collection models follow patterns established in the GitHub collection implementation. In particular, both result models aggregate successful records and failures while deriving counts from their underlying collections.
+- The distinction between source extraction and analytical transformation connects to the separation between ingestion and downstream dbt modeling: ingestion preserves source information, while analytical models apply business logic.
+- Runtime validation in domain models complements static type annotations. Annotations communicate expectations to developers and tooling; runtime checks protect object construction when those expectations are violated.
+
+## Week of 2026-08-10
+
+### What I built
+- Created a second ingestion source for Clearbit and a test for it.
+- Extracted the HTTP request/retry mechanism into http.py, leaving source-specific policy in Crunchbase and Clearbit.
+- Built company_source.py as an orchestration layer that tries company sources in order and falls back when a source raises CompanySourceError.
+- Added CompanySourceError and CompanyNotFoundError as domain-level errors to create explicit boundaries between source failures and orchestration failure.
+- Wired the source orchestrator into application.py and verified the full Crunchbase → Clearbit → CompanyNotFoundError flow end-to-end.
+- Added tests covering success, retry, non-retryable failure, source failure, fallback, and all-sources-failed behavior.
+
+### Engineering concepts I learned
+- Separation of mechanism from policy: reusable mechanisms can accept source-specific policy rather than owning that policy themselves.
+- Dependency injection: company_source.py receives an ordered list of source functions rather than knowing which sources exist.
+- Exception translation across abstraction boundaries: source modules translate external/request errors into CompanySourceError, while the orchestrator translates "all sources failed" into CompanyNotFoundError.
+- Behavioral testing / testing contracts: tests should protect observable behavior rather than implementation details.
+- Testing with fake dependencies: orchestrator tests can use fake source functions rather than invoking HTTP or source-specific logic.
+- Callable typing: list[Callable[[str], Company]] describes the interface expected of the source functions.
+
+### Engineering principles I practiced
+- Patch the name where the code under test looks it up, not necessarily where the function was originally defined.
+- Refactoring a responsibility boundary means refactoring the tests around that boundary too. 
+- An iterator can give a test double a sequence of behaviors across successive calls.
+- Separate mechanism from policy, and introduce abstractions when duplication/complexity gives you a concrete reason to.
+- Design tests around the behavior a component promises, rather than how it happens to implement that behavior.
+
+### Mental model that clicked
+- Each layer translates the complexity below it into a simpler contract for the layer above it.
+
+### Decisions made
+- Abstracted the HTTP operation from the source-specific policy in crunchbase.py and clearbit.py.
+- Kept retry configuration and retry decisions source-specific.
+- Used CompanySourceError as the boundary between source-specific failures and orchestration.
+- Used CompanyNotFoundError for the distinct case where all available sources fail.
+
+### Connections I noticed
+- Testing and architecture are connected: moving a responsibility means moving/refocusing the tests around the new boundary.
+- Abstractions should be earned by a concrete problem rather than introduced speculatively.
+- Domain-level errors can act as interfaces between layers, allowing higher layers to remain ignorant of lower-level implementation details.
+
 ## Week of 2026-10-19
 
 ### What I built
