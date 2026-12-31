@@ -2,8 +2,9 @@ import os
 import requests
 
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
+from ai_intelligence_platform.domain.financial_collection_failure import FinancialCollectionErrorMessage, FinancialCollectionFailure
 from ai_intelligence_platform.domain.financial_collection_result import FinancialCollectionResult
 from ai_intelligence_platform.domain.financial_concept_outcome import FinancialConceptOutcomeStatus
 from ai_intelligence_platform.ingestion.http import get_source_response
@@ -70,20 +71,44 @@ def extract_financial_facts(
     company_facts = sec_response["facts"]["us-gaap"]
     for concept in requested_concepts:
         if concept in company_facts:
+            facts_before = len(facts)
+            failures_before = len(failures)
             for unit, observations in company_facts[concept]["units"].items():
                 for observation in observations:
-                    fact = transform_financial_fact(
-                        company_id=company_id,
-                        cik=cik,
-                        concept=concept,
-                        unit=unit,
-                        observation=observation,
-                    )
-                    facts.append(fact)
-            concept_outcome = FinancialConceptOutcome(
-                concept=concept,
-                status=FinancialConceptOutcomeStatus.COLLECTED,
-            )
+                    try:
+                        fact = transform_financial_fact(
+                            company_id=company_id,
+                            cik=cik,
+                            concept=concept,
+                            unit=unit,
+                            observation=observation,
+                        )
+                        facts.append(fact)
+                    except (ValueError, KeyError, InvalidOperation) as e:
+                        failure = FinancialCollectionFailure(
+                            company_id=company_id,
+                            error_message=FinancialCollectionErrorMessage.OBSERVATION_TRANSFORMATION_FAILED,
+                            concept=concept,
+                        )
+                        failures.append(failure)
+                        continue
+            facts_after = len(facts)
+            failures_after = len(failures)
+            if facts_after == facts_before:
+                concept_outcome = FinancialConceptOutcome(
+                    concept=concept,
+                    status=FinancialConceptOutcomeStatus.NO_USABLE_OBSERVATIONS,
+                )
+            elif failures_after > failures_before:
+                concept_outcome = FinancialConceptOutcome(
+                    concept=concept,
+                    status=FinancialConceptOutcomeStatus.PARTIALLY_COLLECTED,
+                )
+            else:
+                concept_outcome = FinancialConceptOutcome(
+                    concept=concept,
+                    status=FinancialConceptOutcomeStatus.COLLECTED,
+                )
             concept_outcomes.append(concept_outcome)
         else:
             concept_outcome = FinancialConceptOutcome(
@@ -91,6 +116,12 @@ def extract_financial_facts(
                 status=FinancialConceptOutcomeStatus.NOT_FOUND,
             )
             concept_outcomes.append(concept_outcome)
+            failure = FinancialCollectionFailure(
+                company_id=company_id,
+                error_message=FinancialCollectionErrorMessage.CONCEPT_NOT_FOUND,
+                concept=concept,
+            )
+            failures.append(failure)
 
     return FinancialCollectionResult(
         facts=facts,

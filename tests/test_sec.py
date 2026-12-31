@@ -163,3 +163,159 @@ def test_extract_financial_facts_multiple_units_and_observations():
     assert result.facts[0].unit == "USD"
     assert result.facts[1].unit == "USD"
     assert result.facts[2].unit == "EUR"
+
+sec_response_partial = {
+    "facts": {
+        "us-gaap": {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": {
+                "units": {
+                    "USD": [],
+                    "EUR": [
+                        {"val": 900, "start": "2025-01-01", "end": "2025-12-31", "filed": "2026-01-25", "accn": "0000123456-26-000002", "form": "10-K", "fy": 2025}
+                    ],
+                }
+            }
+        }
+    }
+}
+
+def test_extract_financial_facts_partial_usable_observations():
+    company_id = "123"
+    cik = "0000123456"
+    requested_concepts = ["RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+    result = sec.extract_financial_facts(company_id, cik, sec_response_partial, requested_concepts)
+
+    assert len(result.facts) == 1
+    assert len(result.failures) == 0
+    assert len(result.concept_outcomes) == 1
+    assert result.concept_outcomes[0].status == sec.FinancialConceptOutcomeStatus.COLLECTED
+    assert result.facts[0].value == Decimal("900")
+    assert result.facts[0].unit == "EUR"
+
+sec_response_empty = {
+    "facts": {
+        "us-gaap": {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": {
+                "units": {
+                    "USD": [],
+                    "EUR": [],
+                }
+            }
+        }
+    }
+}
+
+def test_extract_financial_facts_no_usable_observations():
+    company_id = "123"
+    cik = "0000123456"
+    requested_concepts = ["RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+    result = sec.extract_financial_facts(company_id, cik, sec_response_empty, requested_concepts)
+
+    assert len(result.facts) == 0
+    assert len(result.failures) == 0
+    assert len(result.concept_outcomes) == 1
+    assert result.concept_outcomes[0].status == sec.FinancialConceptOutcomeStatus.NO_USABLE_OBSERVATIONS
+
+
+sec_response_not_found = {
+    "facts": {
+        "us-gaap": {
+            "GrossIncome": {
+                "units": {
+                    "USD": [],
+                    "EUR": [],
+                }
+            }
+        }
+    }
+}
+
+def test_extract_financial_facts_not_found():
+    company_id = "123"
+    cik = "0000123456"
+    requested_concepts = ["RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+    result = sec.extract_financial_facts(company_id, cik, sec_response_not_found, requested_concepts)
+
+    assert len(result.facts) == 0
+    assert len(result.failures) == 1
+    assert len(result.concept_outcomes) == 1
+    assert result.concept_outcomes[0].status == sec.FinancialConceptOutcomeStatus.NOT_FOUND
+    assert result.concept_outcomes[0].concept == "RevenueFromContractWithCustomerExcludingAssessedTax"
+    assert result.failures[0].company_id == company_id
+    assert result.failures[0].error_message == sec.FinancialCollectionErrorMessage.CONCEPT_NOT_FOUND
+    assert result.failures[0].concept == "RevenueFromContractWithCustomerExcludingAssessedTax"
+
+sec_response_partial_transformation_failure = {
+    "facts": {
+        "us-gaap": {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": {
+                "units": {
+                    "USD": [
+                        {"val": 1000, "start": "2025-01-01", "end": "2025-12-31", "filed": "2026-01-15", "accn": "0000123456-26-000001", "form": "10-K", "fy": 2025},
+                        {"val": 1200, "start": "2026-01-01", "end": "not-a-date", "filed": "2027-01-16", "accn": "0000123456-27-000001", "form": "10-K", "fy": 2026},
+                    ],
+                    "EUR": [
+                        {"val": 900, "start": "2025-01-01", "end": "2025-12-31", "filed": "2026-01-25", "accn": "0000123456-26-000002", "form": "10-K", "fy": 2025}
+                    ],
+                }
+            }
+        }
+    }
+}
+
+def test_extract_financial_facts_partial_transformation_failure():
+    company_id = "123"
+    cik = "0000123456"
+    requested_concepts = ["RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+    result = sec.extract_financial_facts(company_id, cik, sec_response_partial_transformation_failure, requested_concepts)
+
+    assert len(result.facts) == 2
+    assert all(isinstance(fact, FinancialFact) for fact in result.facts)
+    assert len(result.failures) == 1
+    assert len(result.concept_outcomes) == 1
+    assert result.concept_outcomes[0].concept == "RevenueFromContractWithCustomerExcludingAssessedTax"
+    assert result.concept_outcomes[0].status == sec.FinancialConceptOutcomeStatus.PARTIALLY_COLLECTED
+    assert result.failures[0].company_id == company_id
+    assert result.failures[0].error_message == sec.FinancialCollectionErrorMessage.OBSERVATION_TRANSFORMATION_FAILED
+    assert result.failures[0].concept == "RevenueFromContractWithCustomerExcludingAssessedTax"
+    assert result.facts[0].value == Decimal("1000")
+    assert result.facts[1].value == Decimal("900")
+
+sec_response_total_transformation_failure = {
+    "facts": {
+        "us-gaap": {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": {
+                "units": {
+                    "USD": [
+                        {"val": 1000, "start": "2025-01-01", "end": "not-a-date", "filed": "2026-01-15", "accn": "0000123456-26-000001", "form": "10-K", "fy": 2025},
+                        {"val": 1200, "start": "2026-01-01", "end": "not-a-date", "filed": "2027-01-16", "accn": "0000123456-27-000001", "form": "10-K", "fy": 2026},
+                    ],
+                    "EUR": [
+                        {"val": 900, "start": "2025-01-01", "end": "not-a-date", "filed": "2026-01-25", "accn": "0000123456-26-000002", "form": "10-K", "fy": 2025},
+                    ],
+                }
+            }
+        }
+    }
+}
+
+def test_extract_financial_facts_total_transformation_failure():
+    company_id = "123"
+    cik = "0000123456"
+    requested_concepts = ["RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+    result = sec.extract_financial_facts(company_id, cik, sec_response_total_transformation_failure, requested_concepts)
+
+    assert len(result.facts) == 0
+    assert len(result.failures) == 3
+    assert len(result.concept_outcomes) == 1
+    assert all(
+    failure.company_id == company_id
+    and failure.error_message == sec.FinancialCollectionErrorMessage.OBSERVATION_TRANSFORMATION_FAILED
+    and failure.concept == "RevenueFromContractWithCustomerExcludingAssessedTax"
+    for failure in result.failures
+)
